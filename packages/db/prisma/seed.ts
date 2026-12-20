@@ -1,124 +1,70 @@
-import { PrismaClient } from '../src/generated/client'
-import bcrypt from 'bcrypt'
-const prisma = new PrismaClient()
+import bcrypt from "bcryptjs";
+import prisma from "../src/index";
 
 async function main() {
-  const aliceHashedPassword = await bcrypt.hash('alice', 10);
-  const bobHashedPassword = await bcrypt.hash('bob', 10);
-
-  const jamesHashedPassword = await bcrypt.hash('james', 10);
-
-  const ronHashedPassword = await bcrypt.hash('ron', 10);
+  const alicePassword = await bcrypt.hash("alice", 10);
+  const bobPassword = await bcrypt.hash("bob", 10);
 
   const alice = await prisma.user.upsert({
-    where: { number: '9999999999' },
+    where: { number: "9999999999" },
     update: {},
     create: {
-      number: '9999999999',
-      password: aliceHashedPassword,
-      name: 'alice',
-      OnRampTransaction: {
+      name: "Alice",
+      number: "9999999999",
+      password: alicePassword,
+      balance: {
         create: {
-          startTime: new Date(),
-          status: "Success",
-          amount: 20000,
-          token: "122",
-          provider: "HDFC Bank",
-        },
-      },
-      Balance: {
-        create: {
-          amount: 20000,
+          amount: 20000, // ₹200.00 (20000 paise)
           locked: 0,
         },
       },
+      onRampTransactions: {
+        create: {
+          token: "seed-token-alice-1",
+          provider: "HDFC Bank",
+          amount: 20000,
+          status: "Success",
+        },
+      },
     },
-  })
+  });
+
   const bob = await prisma.user.upsert({
-    where: { number: '9999999998' },
+    where: { number: "9999999998" },
     update: {},
     create: {
-      number: '9999999998',
-      password: bobHashedPassword,
-      name: 'bob',
-      OnRampTransaction: {
+      name: "Bob",
+      number: "9999999998",
+      password: bobPassword,
+      balance: {
         create: {
-          startTime: new Date(),
-          status: "Failure",
-          amount: 2000,
-          token: "123",
-          provider: "HDFC Bank",
-        },
-      },
-      Balance: {
-        create: {
-          amount: 0,
+          amount: 5000, // ₹50.00 (5000 paise)
           locked: 0,
         },
       },
-    },
-  })
-
-  const james = await prisma.user.upsert({
-    where: { number: '7979797979' },
-    update: {},
-    create: {
-      number: '7979797979',
-      password: jamesHashedPassword,
-      name: 'james',
-      OnRampTransaction: {
+      onRampTransactions: {
         create: {
-          startTime: new Date(),
+          token: "seed-token-bob-1",
+          provider: "Axis Bank",
+          amount: 5000,
           status: "Success",
-          amount: 20000,
-          token: "1224545",
-          provider: "HDFC Bank",
-        },
-      },
-      Balance: {
-        create: {
-          amount: 20000,
-          locked: 0,
         },
       },
     },
-  })
+  });
 
-  const ron = await prisma.user.upsert({
-    where: { number: '5757575757' },
-    update: {},
-    create: {
-      number: '5757575757',
-      password: ronHashedPassword,
-      name: 'alice',
-      OnRampTransaction: {
-        create: {
-          startTime: new Date(),
-          status: "Success",
-          amount: 20000,
-          token: "12244",
-          provider: "HDFC Bank",
-        },
-      },
-      Balance: {
-        create: {
-          amount: 20000,
-          locked: 0,
-        },
-      },
-    },
-  })
-
-
-
-  console.log({ alice, bob, james, ron })
+  console.log("Seeded users:", {
+    alice: { id: alice.id, number: alice.number, name: alice.name },
+    bob: { id: bob.id, number: bob.number, name: bob.name },
+  });
 }
+
 main()
   .then(async () => {
-    await prisma.$disconnect()
+    await prisma.$disconnect();
   })
-  .catch(async (e) => {
-    console.error(e)
-    await prisma.$disconnect()
-    process.exit(1)
-  })
+  .catch(async (err) => {
+    console.error("Seed failed:", err);
+    await prisma.$disconnect();
+    process.exit(1);
+  });

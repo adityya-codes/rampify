@@ -1,7 +1,6 @@
 generator client {
-  provider      = "prisma-client-js"
-  output        = "../src/generated/client"
-  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
 }
 
 datasource db {
@@ -10,48 +9,47 @@ datasource db {
 }
 
 model User {
-  id                Int                 @id @default(autoincrement())
-  email             String?             @unique
-  name              String?
-  number            String              @unique
-  password          String
-  OnRampTransaction OnRampTransaction[]
-  Balance           Balance[]
-}
-
-model Merchant {
-  id        Int      @id @default(autoincrement())
-  email     String   @unique
-  name      String?
-  auth_type AuthType
-}
-
-model OnRampTransaction {
-  id        Int          @id @default(autoincrement())
-  status    OnRampStatus
-  token     String       @unique
-  provider  String
-  amount    Int
-  startTime DateTime
-  userId    Int
-  user      User         @relation(fields: [userId], references: [id])
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  number             String              @unique
+  password           String
+  balance            Balance?
+  onRampTransactions OnRampTransaction[]
+  sentTransfers      P2PTransfer[]       @relation("FromUser")
+  receivedTransfers  P2PTransfer[]       @relation("ToUser")
 }
 
 model Balance {
   id     Int  @id @default(autoincrement())
   userId Int  @unique
-  amount Int
-  locked Int
+  amount Int  @default(0) // Stored in paise/cents (100 = 1.00)
+  locked Int  @default(0) // Reserved funds in paise/cents
   user   User @relation(fields: [userId], references: [id])
 }
 
-enum AuthType {
-  Google
-  Github
+model OnRampTransaction {
+  id        Int          @id @default(autoincrement())
+  status    OnRampStatus @default(Processing)
+  token     String       @unique
+  provider  String
+  amount    Int // Stored in paise/cents
+  startTime DateTime     @default(now())
+  userId    Int
+  user      User         @relation(fields: [userId], references: [id])
+}
+
+model P2PTransfer {
+  id         Int      @id @default(autoincrement())
+  amount     Int // Stored in paise/cents
+  timestamp  DateTime @default(now())
+  fromUserId Int
+  toUserId   Int
+  fromUser   User     @relation("FromUser", fields: [fromUserId], references: [id])
+  toUser     User     @relation("ToUser", fields: [toUserId], references: [id])
 }
 
 enum OnRampStatus {
+  Processing
   Success
   Failure
-  Processing
 }

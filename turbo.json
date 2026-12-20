@@ -3,9 +3,10 @@
   "ui": "tui",
   "globalEnv": [
     "DATABASE_URL",
-    "JWT_SECRET",
     "NEXTAUTH_SECRET",
-    "NEXTAUTH_URL"
+    "NEXTAUTH_URL",
+    "WEBHOOK_SECRET",
+    "WEBHOOK_URL"
   ],
   "tasks": {
     "build": {

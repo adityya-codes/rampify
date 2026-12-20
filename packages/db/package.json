@@ -1,31 +1,29 @@
 {
   "name": "@repo/db",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
   "exports": {
     "./client": "./src/index.ts"
   },
   "prisma": {
-    "seed": "ts-node prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "prisma generate --schema=./prisma/schema.prisma"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "devDependencies": {
-    "@repo/typescript-config": "workspace:*",
-    "@types/node": "^25.3.0",
-    "prisma": "^6.19.2",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "build": "prisma generate --schema=./prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema=./prisma/schema.prisma",
+    "db:seed": "prisma db seed",
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",
-    "@types/bcrypt": "^6.0.0",
-    "bcrypt": "^6.0.0"
+    "bcryptjs": "^2.4.3"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.15.3",
+    "prisma": "^6.4.1",
+    "tsx": "^4.19.3",
+    "typescript": "^5.9.2"
   }
 }

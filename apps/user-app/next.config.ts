@@ -8,16 +8,40 @@ if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
 }
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@repo/ui", "@repo/db"],
+  transpilePackages: ["@repo/ui"],
+  serverExternalPackages: ["@repo/db", "@prisma/client"],
   outputFileTracingIncludes: {
     "/*": [
-      "../../packages/db/src/generated/client/**/*",
-      "../../packages/db/dist/generated/client/**/*",
+      "../../packages/db/package.json",
+      "../../packages/db/dist/**/*",
     ],
     "/api/**/*": [
-      "../../packages/db/src/generated/client/**/*",
-      "../../packages/db/dist/generated/client/**/*",
+      "../../packages/db/package.json",
+      "../../packages/db/dist/**/*",
     ],
+  },
+  webpack: (config, { isServer }) => {
+    if (isServer) {
+      const existing = Array.isArray(config.externals)
+        ? config.externals
+        : config.externals
+          ? [config.externals]
+          : [];
+      config.externals = [
+        ...existing,
+        (
+          { request }: { request?: string },
+          callback: (err?: Error | null, result?: string) => void
+        ) => {
+          if (request === "@repo/db" || request?.startsWith("@repo/db/")) {
+            callback(null, `commonjs ${request}`);
+            return;
+          }
+          callback();
+        },
+      ];
+    }
+    return config;
   },
 };
 

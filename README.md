@@ -80,7 +80,18 @@ pnpm build             # Full production builds (CommonJS + Next.js 16)
 
 ## Production Deployment (3 Separate Vercel Projects)
 
-Each app has its own `vercel.json` with a CWD-safe `buildCommand`. Create **3 Vercel projects** from this same GitHub repo in the order below, with **"Include source files outside of the Root Directory in the Build Step"** enabled on all 3:
+Each app has its own `vercel.json` with a CWD-safe `buildCommand`. Create **3 Vercel projects** from this same GitHub repo in the order below, and configure **both** settings in each project's Vercel Project Settings:
+
+1. Set **Root Directory** to that app's folder (Vercel only reads that folder's `vercel.json` when it is the Root Directory; leaving it unset builds from the repo root and fails Express entrypoint detection).
+2. Enable **"Include source files outside of the Root Directory in the Build Step"** so the pnpm workspace and shared `packages/*` are available during the build.
+
+| Project | Root Directory | Framework Preset |
+| --- | --- | --- |
+| `apps/webhook` | `apps/webhook` | Express |
+| `apps/bank-mock` | `apps/bank-mock` | Express |
+| `apps/user-app` | `apps/user-app` | Next.js |
+
+Leave the Vercel Build Command / Install Command / Output Directory overrides empty so each app's `vercel.json` applies. After changing Root Directory on an existing project, trigger a new deployment.
 
 ### 0. Cloud PostgreSQL (Neon / Supabase)
 Run once against your cloud `DATABASE_URL` before deploying:

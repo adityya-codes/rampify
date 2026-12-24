@@ -1,5 +1,6 @@
 import { AddMoneyForm } from "@/components/AddMoneyForm";
 import { authOptions } from "@/lib/auth";
+import { getBankBaseUrl } from "@/lib/env";
 import { formatINR } from "@/lib/money";
 import { getUserBalance } from "@/lib/wallet";
 import prisma from "@repo/db/client";
@@ -11,14 +12,12 @@ import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-const BANK_BASE_URL =
-  process.env.NEXT_PUBLIC_BANK_URL ?? "http://localhost:3004";
-
 export default async function TransferPage() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) redirect("/");
 
   const userId = Number(session.user.id);
+  const bankBaseUrl = getBankBaseUrl();
 
   const [balance, onRamps] = await Promise.all([
     getUserBalance(userId),
@@ -49,6 +48,7 @@ export default async function TransferPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-5">
           <AddMoneyForm
+            bankBaseUrl={bankBaseUrl}
             hasProcessing={hasProcessing}
             tokenStatuses={tokenStatuses}
           />
@@ -85,11 +85,13 @@ export default async function TransferPage() {
             ) : (
               <div className="divide-y divide-slate-100">
                 {onRamps.map((txn) => {
-                  const bankHref = `${BANK_BASE_URL}/?${new URLSearchParams({
-                    token: txn.token,
-                    provider: txn.provider,
-                    amount: String(txn.amount),
-                  }).toString()}`;
+                  const bankHref = bankBaseUrl
+                    ? `${bankBaseUrl}/?${new URLSearchParams({
+                        token: txn.token,
+                        provider: txn.provider,
+                        amount: String(txn.amount),
+                      }).toString()}`
+                    : null;
 
                   return (
                     <div
@@ -120,7 +122,7 @@ export default async function TransferPage() {
                       </div>
 
                       <div className="flex items-center gap-3">
-                        {txn.status === "Processing" ? (
+                        {txn.status === "Processing" && bankHref ? (
                           <a
                             href={bankHref}
                             target="_blank"

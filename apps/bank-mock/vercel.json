@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "express",
+  "buildCommand": "{ [ -f pnpm-workspace.yaml ] || cd ../..; } && pnpm --filter bank-mock build"
+}

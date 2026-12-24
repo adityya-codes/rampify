@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "buildCommand": "{ [ -f pnpm-workspace.yaml ] || cd ../..; } && pnpm --filter @repo/db build && pnpm --filter user-app build"
+}

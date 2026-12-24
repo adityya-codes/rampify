@@ -1,6 +1,6 @@
 "use server";
 
-import prisma from "@repo/db/client";
+import prisma, { Prisma } from "@repo/db/client";
 import bcrypt from "bcryptjs";
 
 export type RegisterResult =
@@ -26,33 +26,37 @@ export async function registerUser(input: {
     return { ok: false, message: "Password must be at least 6 characters." };
   }
 
-  const existing = await prisma.user.findUnique({
-    where: { number: phone },
-    select: { id: true },
-  });
-
-  if (existing) {
-    return {
-      ok: false,
-      message: "An account with this phone number already exists.",
-    };
-  }
-
   const hashedPassword = await bcrypt.hash(password, 10);
 
-  await prisma.user.create({
-    data: {
-      name,
-      number: phone,
-      password: hashedPassword,
-      balance: {
-        create: {
-          amount: 0,
-          locked: 0,
+  try {
+    await prisma.user.create({
+      data: {
+        name,
+        number: phone,
+        password: hashedPassword,
+        balance: {
+          create: {
+            amount: 0,
+            locked: 0,
+          },
         },
       },
-    },
-  });
-
-  return { ok: true };
+    });
+    return { ok: true };
+  } catch (err) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      return {
+        ok: false,
+        message: "An account with this phone number already exists.",
+      };
+    }
+    console.error("Registration error:", err);
+    return {
+      ok: false,
+      message: "Could not create account. Please try again.",
+    };
+  }
 }

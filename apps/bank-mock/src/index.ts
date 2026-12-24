@@ -1,14 +1,22 @@
 import "dotenv/config";
-import express from "express";
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import { z } from "zod";
 
-const app = express();
-app.use(express.json());
+const app: Express = express();
+app.disable("x-powered-by");
+app.use(express.json({ limit: "16kb" }));
 
 const payBodySchema = z.object({
-  token: z.string().min(1),
+  token: z.string().trim().min(1).max(128),
   status: z.enum(["Success", "Failure"]),
 });
+
+const WEBHOOK_TIMEOUT_MS = 8000;
 
 function escapeHtml(value: string): string {
   return value
@@ -28,19 +36,49 @@ function formatINR(paise: number): string {
   }).format(paise / 100);
 }
 
+function resolveWebhookUrl(): string | null {
+  const configured = process.env.WEBHOOK_URL?.trim();
+  const isProd =
+    process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+
+  const raw =
+    configured || (isProd ? "" : "http://localhost:3003/hdfcWebhook");
+  if (!raw) return null;
+
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "rampify-bank-mock" });
+  res.json({
+    ok: true,
+    service: "rampify-bank-mock",
+    configured: Boolean(resolveWebhookUrl() && process.env.WEBHOOK_SECRET),
+  });
 });
 
 app.get("/", (req, res) => {
-  const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
+  const token =
+    typeof req.query.token === "string" ? req.query.token.trim() : "";
   const provider =
     typeof req.query.provider === "string" && req.query.provider.trim()
-      ? req.query.provider.trim()
+      ? req.query.provider.trim().slice(0, 64)
       : "HDFC Bank";
   const amountPaise = Number(req.query.amount ?? 0);
 
-  if (!token || !Number.isFinite(amountPaise) || amountPaise <= 0) {
+  if (
+    !token ||
+    token.length > 128 ||
+    !Number.isSafeInteger(amountPaise) ||
+    amountPaise <= 0
+  ) {
     res.status(400).send(`<!doctype html>
 <html lang="en">
   <head>
@@ -53,7 +91,7 @@ app.get("/", (req, res) => {
     <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center">
       <h1 class="text-lg font-semibold text-white">Invalid Payment Link</h1>
       <p class="mt-2 text-sm text-slate-400">
-        Start a deposit from Rampify (&ldquo;Add Money&rdquo;) so it passes a valid secret token and amount here.
+        Start a deposit from Rampify (&ldquo;Add Money&rdquo;) so it passes a valid secret token and integer amount here.
       </p>
     </div>
   </body>
@@ -76,7 +114,7 @@ app.get("/", (req, res) => {
   <body class="min-h-screen bg-slate-950 px-4 py-12 text-slate-100">
     <div class="mx-auto max-w-md space-y-5">
       <div class="flex items-center justify-between text-xs text-slate-400">
-        <span class="font-medium text-slate-300">Standalone Bank Service (:3004)</span>
+        <span class="font-medium text-slate-300">Standalone Bank Service</span>
         <span class="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-emerald-400 ring-1 ring-emerald-500/30">
           Decoupled Gateway
         </span>
@@ -105,8 +143,8 @@ app.get("/", (req, res) => {
           </div>
 
           <p class="text-xs leading-relaxed text-slate-400">
-            This page is served by <code class="text-slate-200">apps/bank-mock</code> (port 3004).
-            Clicking Approve calls <code class="text-emerald-400">POST /hdfcWebhook</code> on port 3003 with the shared secret header.
+            Clicking Approve triggers an authenticated server-to-server callback
+            to Rampify&apos;s webhook service with the shared secret header.
           </p>
         </div>
 
@@ -214,12 +252,14 @@ app.post("/pay", async (req, res) => {
     return;
   }
 
-  const webhookUrl =
-    process.env.WEBHOOK_URL ?? "http://localhost:3003/hdfcWebhook";
+  const webhookUrl = resolveWebhookUrl();
   const webhookSecret = process.env.WEBHOOK_SECRET;
 
-  if (!webhookSecret) {
-    res.status(500).json({ message: "WEBHOOK_SECRET is missing in bank-mock" });
+  if (!webhookUrl || !webhookSecret) {
+    console.error("Missing WEBHOOK_URL or WEBHOOK_SECRET in bank-mock");
+    res.status(500).json({
+      message: "Bank simulator is missing WEBHOOK_URL or WEBHOOK_SECRET",
+    });
     return;
   }
 
@@ -231,6 +271,7 @@ app.post("/pay", async (req, res) => {
         "x-webhook-secret": webhookSecret,
       },
       body: JSON.stringify(parsed.data),
+      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     });
 
     const data = (await response.json().catch(() => ({}))) as Record<
@@ -239,15 +280,43 @@ app.post("/pay", async (req, res) => {
     >;
     res.status(response.status).json(data);
   } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError");
     console.error("Failed to reach webhook server:", err);
-    res.status(502).json({
-      message:
-        "Could not reach Rampify webhook server on port 3003. Is `pnpm dev` running?",
+    res.status(isTimeout ? 504 : 502).json({
+      message: isTimeout
+        ? "Timed out waiting for Rampify webhook service."
+        : "Could not reach Rampify webhook service.",
     });
   }
 });
 
+app.use(
+  (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
+    void _next;
+    const status =
+      typeof err === "object" && err !== null && "status" in err
+        ? Number((err as { status?: unknown }).status)
+        : 500;
+    if (status === 400) {
+      res.status(400).json({ message: "Malformed JSON request body" });
+      return;
+    }
+    if (status === 413) {
+      res.status(413).json({ message: "Payload too large" });
+      return;
+    }
+    console.error("Unhandled bank-mock error:", err);
+    res.status(500).json({ message: "Internal server error" });
+  }
+);
+
 const port = Number(process.env.PORT ?? 3004);
-app.listen(port, () => {
-  console.log(`Mock Bank server listening on http://localhost:${port}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(port, () => {
+    console.log(`Mock Bank server listening on http://localhost:${port}`);
+  });
+}
+
+export default app;

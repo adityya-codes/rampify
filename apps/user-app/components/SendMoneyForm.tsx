@@ -6,7 +6,7 @@ import { Card } from "@repo/ui/card";
 import { TextInput } from "@repo/ui/text-input";
 import { CheckCircle2, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const QUICK_AMOUNTS = [50, 100, 250, 500];
 
@@ -21,28 +21,35 @@ export function SendMoneyForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  // Reuse the same idempotency key if the user retries the exact same submission.
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const suggestedContact =
     currentUserPhone === "9999999999"
       ? { name: "Bob", phone: "9999999998" }
       : { name: "Alice", phone: "9999999999" };
 
+  function resetFeedbackAndKey() {
+    setError(null);
+    setSuccess(null);
+    idempotencyKeyRef.current = null;
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccess(null);
 
-    const parsed = Number(amount);
-    if (!Number.isFinite(parsed) || parsed < 1) {
-      setError("Enter a valid amount of at least ₹1.");
-      return;
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = crypto.randomUUID();
     }
 
     setBusy(true);
     try {
       const res = await p2pTransfer({
         recipientPhone: phone,
-        amountRupees: parsed,
+        amountRupees: amount,
+        idempotencyKey: idempotencyKeyRef.current,
       });
 
       if (!res.ok) {
@@ -53,9 +60,10 @@ export function SendMoneyForm({
       setSuccess(res.message);
       setPhone("");
       setAmount("");
+      idempotencyKeyRef.current = null;
       router.refresh();
     } catch {
-      setError("Transfer failed. Please try again.");
+      setError("Transfer failed. Please retry — duplicate sends are prevented.");
     } finally {
       setBusy(false);
     }
@@ -76,8 +84,7 @@ export function SendMoneyForm({
             value={phone}
             onChange={(v) => {
               setPhone(v);
-              setError(null);
-              setSuccess(null);
+              resetFeedbackAndKey();
             }}
             required
           />
@@ -87,8 +94,7 @@ export function SendMoneyForm({
               type="button"
               onClick={() => {
                 setPhone(suggestedContact.phone);
-                setError(null);
-                setSuccess(null);
+                resetFeedbackAndKey();
               }}
               className="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
             >
@@ -106,8 +112,7 @@ export function SendMoneyForm({
             value={amount}
             onChange={(v) => {
               setAmount(v);
-              setError(null);
-              setSuccess(null);
+              resetFeedbackAndKey();
             }}
             required
           />
@@ -118,8 +123,7 @@ export function SendMoneyForm({
                 type="button"
                 onClick={() => {
                   setAmount(String(preset));
-                  setError(null);
-                  setSuccess(null);
+                  resetFeedbackAndKey();
                 }}
                 className="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
               >

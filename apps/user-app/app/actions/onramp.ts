@@ -1,15 +1,13 @@
 "use server";
 
 import { authOptions } from "@/lib/auth";
-import { toPaise } from "@/lib/money";
+import { parseRupeesToPaise } from "@/lib/money";
 import prisma from "@repo/db/client";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import crypto from "node:crypto";
 
 const SUPPORTED_BANKS = ["HDFC Bank", "Axis Bank", "ICICI Bank"] as const;
-const MIN_RUPEES = 1;
-const MAX_RUPEES = 100000;
 
 export type CreateOnRampResult =
   | { ok: true; token: string; provider: string; amountPaise: number }
@@ -22,7 +20,7 @@ export type CreateOnRampResult =
  */
 export async function createOnRampTransaction(input: {
   provider: string;
-  amountRupees: number;
+  amountRupees: number | string;
 }): Promise<CreateOnRampResult> {
   const session = await getServerSession(authOptions);
   const userId = Number(session?.user?.id);
@@ -38,22 +36,18 @@ export async function createOnRampTransaction(input: {
     return { ok: false, message: "Unsupported bank selected." };
   }
 
-  const amount = Number(input.amountRupees);
-  if (!Number.isFinite(amount) || amount < MIN_RUPEES || amount > MAX_RUPEES) {
-    return {
-      ok: false,
-      message: `Enter an amount between ₹${MIN_RUPEES} and ₹${MAX_RUPEES.toLocaleString("en-IN")}.`,
-    };
+  const parsed = parseRupeesToPaise(input.amountRupees);
+  if (!parsed.ok) {
+    return { ok: false, message: parsed.message };
   }
 
   const token = crypto.randomUUID();
-  const amountPaise = toPaise(amount);
 
   await prisma.onRampTransaction.create({
     data: {
       userId,
       provider: input.provider,
-      amount: amountPaise,
+      amount: parsed.paise,
       status: "Processing",
       token,
     },
@@ -62,5 +56,10 @@ export async function createOnRampTransaction(input: {
   revalidatePath("/transfer");
   revalidatePath("/dashboard");
 
-  return { ok: true, token, provider: input.provider, amountPaise };
+  return {
+    ok: true,
+    token,
+    provider: input.provider,
+    amountPaise: parsed.paise,
+  };
 }

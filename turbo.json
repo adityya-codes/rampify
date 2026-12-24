@@ -8,7 +8,9 @@
     "NEXT_PUBLIC_BANK_URL",
     "WEBHOOK_SECRET",
     "WEBHOOK_URL",
-    "PORT"
+    "PORT",
+    "VERCEL",
+    "NODE_ENV"
   ],
   "tasks": {
     "build": {
@@ -17,7 +19,7 @@
       "outputs": [".next/**", "!.next/cache/**"]
     },
     "@repo/db#build": {
-      "outputs": ["src/generated/**"]
+      "outputs": ["src/generated/**", "dist/**"]
     },
     "lint": {
       "dependsOn": ["^lint"]

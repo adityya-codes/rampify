@@ -2,14 +2,20 @@
   "name": "@repo/db",
   "version": "1.0.0",
   "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    "./client": "./src/index.ts"
+    "./client": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   },
   "scripts": {
-    "build": "prisma generate --schema=./prisma/schema.prisma",
+    "postinstall": "prisma generate --schema=./prisma/schema.prisma && tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/generated','dist/generated',{recursive:true})\"",
+    "build": "prisma generate --schema=./prisma/schema.prisma && tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/generated','dist/generated',{recursive:true})\"",
     "db:migrate": "prisma migrate dev --schema=./prisma/schema.prisma",
     "db:seed": "prisma db seed",
     "check-types": "tsc --noEmit"

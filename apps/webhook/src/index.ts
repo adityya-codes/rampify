@@ -1,26 +1,62 @@
 import db from "@repo/db/client";
 import "dotenv/config";
-import express from "express";
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
+import crypto from "node:crypto";
 import { z } from "zod";
 
-const app = express();
-app.use(express.json());
+const app: Express = express();
+app.disable("x-powered-by");
+app.use(express.json({ limit: "16kb" }));
 
 const webhookPayloadSchema = z.object({
-  token: z.string().min(1),
+  token: z.string().trim().min(1).max(128),
   status: z.enum(["Success", "Failure"]),
 });
 
+function sha256(value: string): Buffer {
+  return crypto.createHash("sha256").update(value, "utf8").digest();
+}
+
+function isValidWebhookSecret(
+  provided: string | undefined,
+  expected: string
+): boolean {
+  if (!provided) return false;
+  return crypto.timingSafeEqual(sha256(provided), sha256(expected));
+}
+
+app.get("/", (_req, res) => {
+  res.json({
+    ok: true,
+    service: "rampify-webhook",
+    endpoints: ["GET /health", "POST /hdfcWebhook"],
+  });
+});
+
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "rampify-webhook" });
+  res.json({
+    ok: true,
+    service: "rampify-webhook",
+    configured: Boolean(process.env.WEBHOOK_SECRET && process.env.DATABASE_URL),
+  });
 });
 
 app.post("/hdfcWebhook", async (req, res) => {
-  // 1. Authenticate the bank using our shared webhook secret header.
+  // 1. Verify server configuration and authenticate the caller in constant time.
   const expectedSecret = process.env.WEBHOOK_SECRET;
-  const providedSecret = req.header("x-webhook-secret");
+  if (!expectedSecret) {
+    console.error("WEBHOOK_SECRET is not configured on webhook service");
+    res.status(500).json({ message: "Webhook service is not configured" });
+    return;
+  }
 
-  if (!expectedSecret || providedSecret !== expectedSecret) {
+  const providedSecret = req.header("x-webhook-secret");
+  if (!isValidWebhookSecret(providedSecret, expectedSecret)) {
     res.status(401).json({ message: "Unauthorized webhook caller" });
     return;
   }
@@ -39,15 +75,6 @@ app.post("/hdfcWebhook", async (req, res) => {
 
   try {
     const outcome = await db.$transaction(async (tx) => {
-      // Look up the authoritative transaction stored by Rampify earlier.
-      const existing = await tx.onRampTransaction.findUnique({
-        where: { token },
-      });
-
-      if (!existing) {
-        return { kind: "NOT_FOUND" as const };
-      }
-
       // Atomic idempotency guard: only flip status if it is STILL "Processing".
       // If two identical webhooks race at the exact same millisecond, only one gets count === 1.
       const updated = await tx.onRampTransaction.updateMany({
@@ -58,17 +85,27 @@ app.post("/hdfcWebhook", async (req, res) => {
         data: { status },
       });
 
+      // Re-read the committed row inside the transaction so status is never stale.
+      const txn = await tx.onRampTransaction.findUnique({
+        where: { token },
+        select: { userId: true, amount: true, status: true },
+      });
+
+      if (!txn) {
+        return { kind: "NOT_FOUND" as const };
+      }
+
       if (updated.count === 0) {
-        return { kind: "ALREADY_PROCESSED" as const, status: existing.status };
+        return { kind: "ALREADY_PROCESSED" as const, status: txn.status };
       }
 
       // Only credit the wallet if the bank confirmed Success.
-      // Notice we credit existing.amount from our DB, never trusting a client-sent amount.
+      // Credit txn.amount from our DB, never trusting a client-sent amount.
       if (status === "Success") {
         await tx.balance.update({
-          where: { userId: existing.userId },
+          where: { userId: txn.userId },
           data: {
-            amount: { increment: existing.amount },
+            amount: { increment: txn.amount },
           },
         });
       }
@@ -99,7 +136,32 @@ app.post("/hdfcWebhook", async (req, res) => {
   }
 });
 
+// Return clean JSON for malformed JSON request bodies or oversized payloads.
+app.use(
+  (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
+    void _next;
+    const status =
+      typeof err === "object" && err !== null && "status" in err
+        ? Number((err as { status?: unknown }).status)
+        : 500;
+    if (status === 400) {
+      res.status(400).json({ message: "Malformed JSON request body" });
+      return;
+    }
+    if (status === 413) {
+      res.status(413).json({ message: "Payload too large" });
+      return;
+    }
+    console.error("Unhandled webhook error:", err);
+    res.status(500).json({ message: "Internal server error" });
+  }
+);
+
 const port = Number(process.env.PORT ?? 3003);
-app.listen(port, () => {
-  console.log(`Webhook server listening on http://localhost:${port}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(port, () => {
+    console.log(`Webhook server listening on http://localhost:${port}`);
+  });
+}
+
+export default app;

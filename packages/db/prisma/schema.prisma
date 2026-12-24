@@ -1,6 +1,7 @@
 generator client {
-  provider = "prisma-client-js"
-  output   = "../src/generated/client"
+  provider      = "prisma-client-js"
+  output        = "../src/generated/client"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
@@ -13,6 +14,8 @@ model User {
   name               String
   number             String              @unique
   password           String
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @default(now()) @updatedAt
   balance            Balance?
   onRampTransactions OnRampTransaction[]
   sentTransfers      P2PTransfer[]       @relation("FromUser")
@@ -20,11 +23,13 @@ model User {
 }
 
 model Balance {
-  id     Int  @id @default(autoincrement())
-  userId Int  @unique
-  amount Int  @default(0) // Stored in paise/cents (100 = 1.00)
-  locked Int  @default(0) // Reserved funds in paise/cents
-  user   User @relation(fields: [userId], references: [id])
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  amount    Int      @default(0) // Stored in paise/cents (100 = 1.00); CHECK (amount >= 0)
+  locked    Int      @default(0) // Reserved funds in paise/cents; CHECK (locked >= 0 AND locked <= amount)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  user      User     @relation(fields: [userId], references: [id])
 }
 
 model OnRampTransaction {
@@ -32,20 +37,26 @@ model OnRampTransaction {
   status    OnRampStatus @default(Processing)
   token     String       @unique
   provider  String
-  amount    Int // Stored in paise/cents
+  amount    Int // Stored in paise/cents; CHECK (amount > 0)
   startTime DateTime     @default(now())
   userId    Int
   user      User         @relation(fields: [userId], references: [id])
+
+  @@index([userId, startTime(sort: Desc)])
 }
 
 model P2PTransfer {
-  id         Int      @id @default(autoincrement())
-  amount     Int // Stored in paise/cents
-  timestamp  DateTime @default(now())
-  fromUserId Int
-  toUserId   Int
-  fromUser   User     @relation("FromUser", fields: [fromUserId], references: [id])
-  toUser     User     @relation("ToUser", fields: [toUserId], references: [id])
+  id             Int      @id @default(autoincrement())
+  idempotencyKey String   @unique
+  amount         Int // Stored in paise/cents; CHECK (amount > 0)
+  timestamp      DateTime @default(now())
+  fromUserId     Int
+  toUserId       Int
+  fromUser       User     @relation("FromUser", fields: [fromUserId], references: [id])
+  toUser         User     @relation("ToUser", fields: [toUserId], references: [id])
+
+  @@index([fromUserId, timestamp(sort: Desc)])
+  @@index([toUserId, timestamp(sort: Desc)])
 }
 
 enum OnRampStatus {

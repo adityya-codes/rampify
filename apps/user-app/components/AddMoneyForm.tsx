@@ -23,26 +23,28 @@ const BANK_OPTIONS = [
 
 const QUICK_AMOUNTS = [100, 500, 1000, 2500];
 
-const BANK_BASE_URL =
-  process.env.NEXT_PUBLIC_BANK_URL ?? "http://localhost:3004";
-
-export function buildBankPortalUrl(params: {
-  token: string;
-  provider: string;
-  amountPaise: number;
-}): string {
+export function buildBankPortalUrl(
+  bankBaseUrl: string,
+  params: {
+    token: string;
+    provider: string;
+    amountPaise: number;
+  }
+): string {
   const query = new URLSearchParams({
     token: params.token,
     provider: params.provider,
     amount: String(params.amountPaise),
   });
-  return `${BANK_BASE_URL}/?${query.toString()}`;
+  return `${bankBaseUrl}/?${query.toString()}`;
 }
 
 export function AddMoneyForm({
+  bankBaseUrl,
   hasProcessing,
   tokenStatuses,
 }: {
+  bankBaseUrl: string | null;
   hasProcessing: boolean;
   tokenStatuses: Record<string, "Processing" | "Success" | "Failure">;
 }) {
@@ -84,9 +86,10 @@ export function AddMoneyForm({
     setError(null);
     setActiveDeposit(null);
 
-    const parsed = Number(amount);
-    if (!Number.isFinite(parsed) || parsed < 1) {
-      setError("Enter a valid amount of at least ₹1.");
+    if (!bankBaseUrl) {
+      setError(
+        "Bank gateway URL is not configured. Set NEXT_PUBLIC_BANK_URL in deployment environment variables."
+      );
       return;
     }
 
@@ -97,7 +100,7 @@ export function AddMoneyForm({
     try {
       const res = await createOnRampTransaction({
         provider,
-        amountRupees: parsed,
+        amountRupees: amount,
       });
 
       if (!res.ok) {
@@ -106,7 +109,7 @@ export function AddMoneyForm({
         return;
       }
 
-      const bankUrl = buildBankPortalUrl({
+      const bankUrl = buildBankPortalUrl(bankBaseUrl, {
         token: res.token,
         provider: res.provider,
         amountPaise: res.amountPaise,
@@ -174,6 +177,13 @@ export function AddMoneyForm({
           }}
         />
 
+        {!bankBaseUrl ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            <code>NEXT_PUBLIC_BANK_URL</code> is not configured in this
+            environment. Bank top-ups are disabled until it is set.
+          </div>
+        ) : null}
+
         {error ? (
           <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
             {error}
@@ -215,7 +225,7 @@ export function AddMoneyForm({
           </div>
         ) : null}
 
-        <Button type="submit" fullWidth disabled={busy}>
+        <Button type="submit" fullWidth disabled={busy || !bankBaseUrl}>
           <Landmark className="h-4 w-4" />
           {busy ? "Creating Bank Token..." : "Proceed to Bank"}
           <ArrowRight className="h-4 w-4" />
